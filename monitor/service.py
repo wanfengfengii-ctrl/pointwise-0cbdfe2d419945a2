@@ -4,8 +4,9 @@ from http.server import ThreadingHTTPServer
 
 from monitor.claims import ClaimRequest, claim_public_frame
 from monitor.intake import accept_public_frame, create_intake_schema, register_origin
+from monitor.personal import accept_ear_parcel, create_personal_schema
 from monitor.receipts import create_receipt_schema, find_receipt
-from monitor.seats import create_seat_schema, seed_ordinary_seats
+from monitor.seats import bind_seat, create_seat_schema, seed_ordinary_seats
 from monitor.store import monitor_read_snapshot, monitor_write
 from radio_http import BusinessError, JsonHandler, STATION_ORIGIN, identifier, path_beat
 
@@ -14,6 +15,7 @@ def initialize_monitor(database):
     with monitor_write(database) as db:
         create_intake_schema(db)
         create_seat_schema(db)
+        create_personal_schema(db)
         create_receipt_schema(db)
         register_origin(db, STATION_ORIGIN)
         seed_ordinary_seats(db)
@@ -29,6 +31,22 @@ class MonitorHandler(JsonHandler):
                 with monitor_write(self.server.database) as db:
                     frame = accept_public_frame(db, show, beat, payload)
                 return 200, frame.acceptance()
+            case 'PUT', ['monitor', 'ear-frames', show, beat_text]:
+                show = identifier(show, 'show')
+                beat = path_beat(beat_text)
+                payload = self.read_object()
+                with monitor_write(self.server.database) as db:
+                    parcel = accept_ear_parcel(db, show, beat, payload)
+                return 200, parcel.acceptance()
+            case 'PUT', ['monitor', 'seats', show, seat]:
+                show = identifier(show, 'show')
+                seat = identifier(seat, 'seat')
+                payload = self.read_object()
+                person = identifier(payload.get('person'), 'person')
+                with monitor_write(self.server.database) as db:
+                    person, seat_epoch = bind_seat(db, show, seat, person)
+                return 200, {'show': show, 'seat': seat, 'person': person,
+                             'seat_epoch': seat_epoch}
             case 'POST', ['claims']:
                 request = ClaimRequest.from_payload(self.read_object())
                 with monitor_write(self.server.database) as db:
@@ -53,7 +71,7 @@ def build_monitor_server(database, port=8766):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='石湾电台普通返听服务')
+    parser = argparse.ArgumentParser(description='石湾电台返听服务')
     parser.add_argument('--db', required=True)
     parser.add_argument('--port', type=int, default=8766)
     args = parser.parse_args()

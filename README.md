@@ -11,7 +11,7 @@ python3 -B check_project.py
 python3 -B -m tests.support
 ```
 
-演示在临时目录内开两个独立 SQLite 库和两个环回 HTTP 服务，退出时清理。演示会短暂停止导播服务，在这期间由返听台领取，随后恢复导播并签存报告。请求或业务断言失败会以非零状态退出。
+演示在临时目录内开两个独立 SQLite 库和两个环回 HTTP 服务，退出时清理。演示先跑个人耳返全流程（同公播异耳返、导播停机断联换席、失答复领），再短暂停止导播服务完成普通离线领取，随后恢复导播并签存报告。请求或业务断言失败会以非零状态退出。
 
 手动开台时在两个终端分别运行：
 
@@ -38,7 +38,7 @@ python3 -B -m desk.service --db director.sqlite3 --monitor-db monitor.sqlite3 --
 | `POST /frames` | 校听参数加 `show`，例如 `"show":"monday"`。合法首拍建场。返回冻结公播拍，含 `sample`、`receipt`、`inputs` 和当时的 `routes`。 |
 | `GET /shows/{show}` | 查场次绑定的冻结版和下一拍。最后一拍完成后，下一拍指向本版末拍之后的位置。 |
 | `GET /frames/{show}/{beat}` | 查询已冻结公播原件。 |
-| `POST /transfers` | `{"show":"monday","beat":1}`。从冻结原件预送公播样值、来源和公播首执，返回返听台实收确认。 |
+| `POST /transfers` | `{"show":"monday","beat":1}`。从冻结原件预送公播样值、来源和公播首执，返回返听台实收确认。带 `"personal":true` 时改走个人耳返预送（见下节）。 |
 | `POST /reports` | `{"report_id":"monday-close","show":"monday"}`。齐备时固定节目、公播和两席首执。欠项返回 `unbroadcast` 和 `unclaimed`。 |
 | `GET /reports/{report_id}` | 读签存原件。请求待办期间查不到报告。 |
 
@@ -55,5 +55,15 @@ python3 -B -m air.transfer --db director.sqlite3 --monitor-url http://127.0.0.1:
 ```
 
 `POST /claims` 接收 `{"request_id":"monday-host-1","seat":"host","show":"monday","beat":1}`。接纳拍可离线领取。首次成功保存本地 `receipt_id`、`sequence`、请求、席号、样值和原公播出处。同号同参原样复领，同号异参返回冲突。待收返回 `202` 和 `status: pending`，可用原号续办。`GET /claims/{request_id}` 按原号查首执，无新增交付。
+
+## 个人耳返
+
+领听人固定为 `A`、`B`，可办理席为 `host`、`line`，席位绑定按场次独立，两席可分别交给任一人。详细契约见 `EAR_RETURN.md`。
+
+导播端 `POST /transfers` 带 `"personal":true` 时，把冻结原拍的公播首执、上限和已增益线路（端口、归属、增益、原样值、贡献）预送到返听台的个人耳返拍件；返听台持久实收可供两人离线领取后才返回 200，确认体含 `"personal":true`。只有普通公播确认不代表耳返预送成功。普通投递与个人投递可对同一原件并存。
+
+返听端 `PUT /monitor/seats/{show}/{seat}` 接收 `{"person":"A"}`，返回 `show`、`seat`、`person`、`seat_epoch`。首次绑定返回正整数席代，实际换人取得更大席代，同席重复报现任人返回当前席代；绑定可在预送前或导播停机后办理，重开返听台仍沿用。
+
+`POST /claims` 带 `seat_epoch` 即为个人耳返领取。首次领取核对当前席代，按该代人员排除原拍中其名下全部有效线路，保留线路的带符号贡献相加后在 `[-limit, limit]` 内削顶一次；全部排除时余声为零、`kept_ports` 为空，参与但贡献为零的线路仍列出。返回体在原领取首执字段外另含 `person`、`seat_epoch` 和按端口名排序的 `kept_ports`，`sample` 为耳返样值、`public_receipt` 为原公播首执。未绑定席或过期席代返回 409；有当前绑定但未实收耳返拍时返回 202 `pending`，待收与查询都不签首执、不新增交付。普通领取与带席代领取是不同请求参数，同号改参冲突。个人耳返首执不抵普通席欠领，普通收场仍以普通席首执结清。
 
 HTTP `400` 表示非法请求或无有效输入，`404` 表示未知资源，`409` 表示不可覆盖的业务冲突或错误拍序，`202` 表示待收或待办，`503` 表示依赖服务或库暂不可用。导播收到无法核对的实收确认时返回 `502`。异件预送冲突或失答后，可按冻结原拍重新发起预送。已经签存的报告和交付首执可按原号查回。

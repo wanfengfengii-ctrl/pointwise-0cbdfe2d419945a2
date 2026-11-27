@@ -37,6 +37,14 @@ def positive_integer(value, field):
     return value
 
 
+def optional_boolean(value, field, default=False):
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise BusinessError(400, 'invalid_boolean', field=field)
+    return value
+
+
 def path_beat(value):
     if not value.isascii() or not value.isdecimal():
         raise BusinessError(400, 'invalid_beat')

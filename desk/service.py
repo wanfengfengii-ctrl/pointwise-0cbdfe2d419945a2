@@ -7,7 +7,7 @@ from pathlib import Path
 from air.frames import accept_frame, create_frame_schema, find_frame
 from air.shows import create_show_schema, find_show
 from air.store import director_read, director_write
-from air.transfer import send_public_frame
+from air.transfer import send_personal_frame, send_public_frame
 from closeout.history import find_report
 from closeout.seal import create_report_schema, seal_report
 from desk.people import create_registry_schema, seed_people, seed_ports
@@ -18,7 +18,8 @@ from program.lookup import get_revision
 from program.revisions import create_revision_schema, freeze_revision
 from program.rundown import build_rundown
 from program.sources import create_source_schema, find_source, register_source
-from radio_http import BusinessError, JsonHandler, identifier, loopback_url, path_beat, positive_integer
+from radio_http import (BusinessError, JsonHandler, identifier, loopback_url,
+                        optional_boolean, path_beat, positive_integer)
 
 
 SAMPLES_PATH = Path(__file__).resolve().parent.parent / 'samples' / 'weeknight.json'
@@ -92,6 +93,9 @@ class DirectorHandler(JsonHandler):
         if resource == 'transfers':
             show = identifier(data.get('show'), 'show')
             beat = positive_integer(data.get('beat'), 'beat')
+            personal = optional_boolean(data.get('personal'), 'personal')
+            if personal:
+                return send_personal_frame(path, self.server.monitor_url, show, beat)
             return send_public_frame(path, self.server.monitor_url, show, beat)
         if resource == 'preview':
             revision = identifier(data.get('revision'), 'revision')
